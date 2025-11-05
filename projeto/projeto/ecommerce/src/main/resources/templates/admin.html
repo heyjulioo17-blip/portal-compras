@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="pt-br" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Painel do Administrador - Pendências</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .container { max-width: 1200px; margin: auto; }
+        h1 { color: #007bff; border-bottom: 2px solid #007bff; padding-bottom: 5px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+        th { background-color: #f4f4f4; }
+        .btn-approve { background-color: #28a745; color: white; border: none; padding: 8px 12px; cursor: pointer; border-radius: 4px; margin-right: 5px; }
+        .btn-deny { background-color: #dc3545; color: white; border: none; padding: 8px 12px; cursor: pointer; border-radius: 4px; }
+        .logout-btn { float: right; margin-top: 10px; padding: 10px; background-color: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        
+        <button class="logout-btn" onclick="document.getElementById('logoutForm').submit()">Sair (Logout)</button>
+        <form th:action="@{/logout}" method="post" id="logoutForm" style="display:none;"></form>
+        
+        <h1>Painel de Pendências de Compras (ADMIN)</h1>
+        <p>Bem-vindo, Administrador. Revise e gerencie as solicitações pendentes.</p>
+
+        <table id="requestsTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Produto</th>
+                    <th>Qtd</th>
+                    <th>Preço Unitário</th>
+                    <th>Total Estimado</th>
+                    <th>Solicitante</th>
+                    <th>Motivo</th>
+                    <th>Link</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                </tbody>
+        </table>
+
+    </div>
+
+    <script>
+        const tableBody = document.querySelector('#requestsTable tbody');
+
+        // Função para formatar o valor como moeda (BRL)
+        function formatCurrency(value) {
+            const numericValue = typeof value === 'string' ? parseFloat(value) : value;
+            if (isNaN(numericValue)) return 'N/A';
+            return new Intl.NumberFormat('pt-BR', { 
+                style: 'currency', 
+                currency: 'BRL' 
+            }).format(numericValue);
+        }
+
+        // Função para buscar e renderizar as requisições pendentes
+        async function fetchRequests() {
+            tableBody.innerHTML = '<tr><td colspan="9">Carregando solicitações...</td></tr>';
+            
+            try {
+                // Chama a API protegida: GET /api/requests/pending
+                const response = await fetch('/api/requests/pending');
+                
+                if (response.status === 403) {
+                     tableBody.innerHTML = '<tr><td colspan="9" style="color:red;">Acesso negado. Você não tem a permissão de ADMIN.</td></tr>';
+                     return;
+                }
+                
+                if (!response.ok) {
+                    throw new Error(`Erro ${response.status}: ${response.statusText}`);
+                }
+                
+                const requests = await response.json();
+                
+                tableBody.innerHTML = ''; // Limpa o carregamento
+
+                if (requests.length === 0) {
+                    tableBody.innerHTML = '<tr><td colspan="9">Nenhuma solicitação pendente no momento. 🎉</td></tr>';
+                    return;
+                }
+
+                // Renderiza cada requisição
+                requests.forEach(request => {
+                    // Nota: O 'unitPrice' é um BigDecimal (string no JSON), precisa ser convertido para cálculo.
+                    const unitPrice = parseFloat(request.unitPrice); 
+                    const total = unitPrice * request.quantity;
+                    
+                    const row = tableBody.insertRow();
+                    row.id = `request-${request.id}`;
+
+                    row.insertCell().textContent = request.id;
+                    row.insertCell().textContent = request.productName;
+                    row.insertCell().textContent = request.quantity;
+                    row.insertCell().textContent = formatCurrency(unitPrice);
+                    row.insertCell().textContent = formatCurrency(total); 
+                    row.insertCell().textContent = request.requestedBy.username; // Obtido da relação User
+                    row.insertCell().textContent = request.reason;
+                    
+                    const linkCell = row.insertCell();
+                    const link = document.createElement('a');
+                    link.href = request.productLink;
+                    link.textContent = 'Ver Produto';
+                    link.target = '_blank';
+                    linkCell.appendChild(link);
+
+                    // Célula de Ações
+                    const actionsCell = row.insertCell();
+                    
+                    const approveBtn = document.createElement('button');
+                    approveBtn.textContent = 'Aprovar';
+                    approveBtn.classList.add('btn-approve');
+                    approveBtn.onclick = () => updateStatus(request.id, 'approve');
+
+                    const denyBtn = document.createElement('button');
+                    denyBtn.textContent = 'Negar';
+                    denyBtn.classList.add('btn-deny');
+                    denyBtn.onclick = () => {
+                        const feedback = prompt("Digite um motivo para a negação (opcional):");
+                        updateStatus(request.id, 'deny', feedback);
+                    };
+
+                    actionsCell.appendChild(approveBtn);
+                    actionsCell.appendChild(denyBtn);
+                });
+
+            } catch (error) {
+                console.error('Falha ao carregar pendências:', error);
+                tableBody.innerHTML = `<tr><td colspan="9" style="color:red;">Erro ao carregar dados: ${error.message}</td></tr>`;
+            }
+        }
+
+        // Função para enviar o comando de Aprovar/Negar
+        async function updateStatus(id, action, feedback = null) {
+            // Chama a API: PUT /api/requests/{id}/approve ou /deny
+            const endpoint = `/api/requests/${id}/${action}`;
+            
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    // O corpo só é necessário para a negação (feedback)
+                    body: action === 'deny' && feedback !== null ? JSON.stringify({ feedback: feedback }) : null
+                });
+
+                if (response.ok) {
+                    alert(`Solicitação ${id} ${action === 'approve' ? 'APROVADA' : 'NEGADA'} com sucesso!`);
+                    // Remove a linha da tabela localmente
+                    const rowToRemove = document.getElementById(`request-${id}`);
+                    if (rowToRemove) {
+                        rowToRemove.remove();
+                    }
+                } else {
+                    const errorText = await response.text();
+                    alert(`Erro ao processar a solicitação (${response.status}). Verifique as permissões ou se o ID é válido.`);
+                    console.error('Detalhes do Erro:', errorText);
+                }
+            } catch (error) {
+                console.error('Erro ao atualizar status:', error);
+                alert('Erro na conexão com o servidor.');
+            }
+        }
+
+        // Inicia o carregamento da lista assim que a página carrega
+        fetchRequests();
+    </script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pt-br" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Nova Aquisição</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f4f4; }
+        .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 0 10px rgba(0, 0, 0, 0.1); }
+        h1 { color: #333; }
+        label { display: block; margin-top: 10px; font-weight: bold; }
+        input[type="text"], input[type="number"], textarea { width: 95%; padding: 10px; margin-top: 5px; border: 1px solid #ccc; border-radius: 4px; }
+        textarea { resize: vertical; height: 100px; }
+        button { background-color: #007bff; color: white; padding: 10px 15px; border: none; border-radius: 4px; cursor: pointer; margin-top: 20px; }
+        button:hover { background-color: #0056b3; }
+        .message { margin-top: 20px; padding: 10px; border-radius: 4px; }
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <p>Logado como: <strong th:text="${username}"></strong> | <a th:href="@{/logout}">Sair</a></p>
+        
+        <h1>Solicitar Aquisição</h1>
+
+        <form id="purchaseForm">
+            <label for="productName">Nome do Item:</label>
+            <input type="text" id="productName" name="productName" required>
+
+            <label for="unitPrice">Preço por Unidade (R$):</label>
+            <input type="number" id="unitPrice" name="unitPrice" step="0.01" required>
+
+            <label for="quantity">Quantidade:</label>
+            <input type="number" id="quantity" name="quantity" min="1" value="1" required>
+
+            <label for="productLink">Link do Produto (Opcional):</label>
+            <input type="text" id="productLink" name="productLink">
+
+            <label for="reason">Motivo da Aquisição:</label>
+            <textarea id="reason" name="reason" required></textarea>
+
+            <button type="submit">Enviar Solicitação</button>
+        </form>
+
+        <div id="message-area" class="message" style="display: none;"></div>
+    </div>
+
+    <script>
+        document.getElementById('purchaseForm').addEventListener('submit', function(event) {
+            event.preventDefault();
+
+            const form = event.target;
+            const data = {
+                productName: form.productName.value,
+                unitPrice: parseFloat(form.unitPrice.value),
+                quantity: parseInt(form.quantity.value),
+                productLink: form.productLink.value,
+                reason: form.reason.value,
+            };
+
+            const messageArea = document.getElementById('message-area');
+            messageArea.style.display = 'none';
+
+            fetch('/api/requests', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            })
+            .then(response => {
+                if (response.ok) {
+                    return response.json();
+                } else if (response.status === 401 || response.status === 403) {
+                     // Isso geralmente não acontece se você chegou até aqui, mas é uma proteção
+                    throw new Error('Falha na autenticação. Por favor, faça login novamente.');
+                } else {
+                    throw new Error('Falha ao enviar a solicitação. Status: ' + response.status);
+                }
+            })
+            .then(request => {
+                messageArea.className = 'message success';
+                messageArea.innerHTML = `✅ **Solicitação enviada com sucesso!** ID do Pedido: ${request.id} | Status: ${request.status}`;
+                messageArea.style.display = 'block';
+                form.reset(); // Limpa o formulário após o sucesso
+            })
+            .catch(error => {
+                messageArea.className = 'message error';
+                messageArea.innerHTML = `❌ Erro: ${error.message}`;
+                messageArea.style.display = 'block';
+            });
+        });
+    </script>
+</body>
+</html>
